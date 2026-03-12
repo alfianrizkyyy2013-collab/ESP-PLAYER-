@@ -1,0 +1,522 @@
+-- ╔══════════════════════════════════════════╗
+-- ║     ESP PLAYER • BLOX FRUITS             ║
+-- ║     By Alfian • v1.0                     ║
+-- ╚══════════════════════════════════════════╝
+
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService     = game:GetService("TweenService")
+local CoreGui          = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera      = workspace.CurrentCamera
+
+-- ══════════════════════════════════
+--            CONFIG
+-- ══════════════════════════════════
+local Config = {
+    ESPEnabled   = false,
+    ShowName     = true,
+    ShowHP       = true,
+    ShowDistance = true,
+    ShowBox      = true,
+    ShowTracer   = false,
+    MaxDistance  = 2000,
+    ESPColor     = Color3.fromRGB(255, 50, 50),
+    TeamColor    = false, -- warna sesuai team
+}
+
+-- ══════════════════════════════════
+--         ESP SYSTEM
+-- ══════════════════════════════════
+local ESPFolder = Instance.new("Folder")
+ESPFolder.Name = "ESPFolder"
+ESPFolder.Parent = CoreGui
+
+local ESPObjects = {} -- { [player] = { billboard, box, tracer, ... } }
+
+local function GetColor(player)
+    if Config.TeamColor and player.Team then
+        return player.TeamColor.Color
+    end
+    return Config.ESPColor
+end
+
+local function GetHP(player)
+    local char = player.Character
+    if not char then return 0, 100 end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return 0, 100 end
+    return math.floor(hum.Health), math.floor(hum.MaxHealth)
+end
+
+local function GetDistance(player)
+    local char = player.Character
+    if not char then return 0 end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local myChar = LocalPlayer.Character
+    if not hrp or not myChar then return 0 end
+    local myHRP = myChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP then return 0 end
+    return math.floor((hrp.Position - myHRP.Position).Magnitude)
+end
+
+local function CreateESP(player)
+    if ESPObjects[player] then return end
+    if player == LocalPlayer then return end
+
+    local obj = {}
+
+    -- Billboard GUI (nama + HP + jarak)
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name         = "ESP_Billboard_" .. player.Name
+    billboard.Size         = UDim2.new(0, 200, 0, 60)
+    billboard.StudsOffset  = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop  = true
+    billboard.Enabled      = false
+    billboard.Parent       = ESPFolder
+
+    -- Background
+    local bg = Instance.new("Frame")
+    bg.Size             = UDim2.new(1, 0, 1, 0)
+    bg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    bg.BackgroundTransparency = 0.6
+    bg.BorderSizePixel  = 0
+    bg.Parent           = billboard
+    Instance.new("UICorner", bg).CornerRadius = UDim.new(0, 4)
+
+    -- Nama
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name               = "NameLabel"
+    nameLabel.Size               = UDim2.new(1, 0, 0.5, 0)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text               = player.Name
+    nameLabel.TextColor3         = Config.ESPColor
+    nameLabel.TextSize           = 13
+    nameLabel.Font               = Enum.Font.GothamBold
+    nameLabel.TextStrokeTransparency = 0.5
+    nameLabel.Parent             = bg
+
+    -- HP + Jarak
+    local infoLabel = Instance.new("TextLabel")
+    infoLabel.Name               = "InfoLabel"
+    infoLabel.Size               = UDim2.new(1, 0, 0.5, 0)
+    infoLabel.Position           = UDim2.new(0, 0, 0.5, 0)
+    infoLabel.BackgroundTransparency = 1
+    infoLabel.Text               = "HP: 100 | 0m"
+    infoLabel.TextColor3         = Color3.fromRGB(255, 255, 255)
+    infoLabel.TextSize           = 11
+    infoLabel.Font               = Enum.Font.Gotham
+    infoLabel.TextStrokeTransparency = 0.5
+    infoLabel.Parent             = bg
+
+    -- HP Bar background
+    local hpBarBg = Instance.new("Frame")
+    hpBarBg.Name             = "HPBarBg"
+    hpBarBg.Size             = UDim2.new(0.9, 0, 0, 4)
+    hpBarBg.Position         = UDim2.new(0.05, 0, 1, -6)
+    hpBarBg.BackgroundColor3 = Color3.fromRGB(60, 0, 0)
+    hpBarBg.BorderSizePixel  = 0
+    hpBarBg.Parent           = bg
+    Instance.new("UICorner", hpBarBg).CornerRadius = UDim.new(1, 0)
+
+    local hpBar = Instance.new("Frame")
+    hpBar.Name             = "HPBar"
+    hpBar.Size             = UDim2.new(1, 0, 1, 0)
+    hpBar.BackgroundColor3 = Color3.fromRGB(0, 220, 80)
+    hpBar.BorderSizePixel  = 0
+    hpBar.Parent           = hpBarBg
+    Instance.new("UICorner", hpBar).CornerRadius = UDim.new(1, 0)
+
+    obj.billboard  = billboard
+    obj.nameLabel  = nameLabel
+    obj.infoLabel  = infoLabel
+    obj.hpBar      = hpBar
+    obj.bg         = bg
+
+    -- Box ESP (highlight)
+    local highlight = Instance.new("SelectionBox")
+    highlight.Name          = "ESP_Box_" .. player.Name
+    highlight.Color3        = Config.ESPColor
+    highlight.LineThickness = 0.05
+    highlight.SurfaceTransparency = 1
+    highlight.SurfaceColor3 = Config.ESPColor
+    highlight.Visible       = false
+    highlight.Parent        = ESPFolder
+
+    obj.highlight = highlight
+
+    -- Tracer (Line dari bawah layar ke player)
+    local tracer = Instance.new("Frame")
+    tracer.Name             = "ESP_Tracer_" .. player.Name
+    tracer.BackgroundColor3 = Config.ESPColor
+    tracer.BorderSizePixel  = 0
+    tracer.Visible          = false
+    tracer.Parent           = ESPFolder -- akan di-parent ke ScreenGui nanti
+
+    obj.tracer = tracer
+
+    ESPObjects[player] = obj
+
+    -- Attach billboard ke karakter
+    local function AttachToChar(char)
+        local hrp = char:WaitForChild("HumanoidRootPart", 5)
+        if hrp then
+            billboard.Adornee = hrp
+            highlight.Adornee = char
+        end
+    end
+
+    if player.Character then
+        AttachToChar(player.Character)
+    end
+    player.CharacterAdded:Connect(AttachToChar)
+end
+
+local function RemoveESP(player)
+    local obj = ESPObjects[player]
+    if not obj then return end
+    pcall(function() obj.billboard:Destroy() end)
+    pcall(function() obj.highlight:Destroy() end)
+    pcall(function() obj.tracer:Destroy() end)
+    ESPObjects[player] = nil
+end
+
+local function UpdateESP()
+    for player, obj in pairs(ESPObjects) do
+        if not player or not player.Parent then
+            RemoveESP(player)
+            continue
+        end
+
+        local char = player.Character
+        local show = Config.ESPEnabled and char ~= nil
+
+        if not show then
+            obj.billboard.Enabled  = false
+            obj.highlight.Visible  = false
+            continue
+        end
+
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hrp then
+            obj.billboard.Enabled = false
+            obj.highlight.Visible = false
+            continue
+        end
+
+        -- Cek jarak
+        local dist = GetDistance(player)
+        if dist > Config.MaxDistance then
+            obj.billboard.Enabled = false
+            obj.highlight.Visible = false
+            continue
+        end
+
+        -- Warna
+        local col = GetColor(player)
+        obj.nameLabel.TextColor3  = col
+        obj.highlight.Color3      = col
+
+        -- Update teks
+        local hp, maxHp = GetHP(player)
+        local hpPct = maxHp > 0 and (hp / maxHp) or 0
+
+        -- Warna HP bar
+        local hpColor
+        if hpPct > 0.6 then
+            hpColor = Color3.fromRGB(0, 220, 80)
+        elseif hpPct > 0.3 then
+            hpColor = Color3.fromRGB(255, 200, 0)
+        else
+            hpColor = Color3.fromRGB(255, 50, 50)
+        end
+        obj.hpBar.BackgroundColor3 = hpColor
+        obj.hpBar.Size = UDim2.new(math.clamp(hpPct, 0, 1), 0, 1, 0)
+
+        -- Info label
+        local infoText = ""
+        if Config.ShowHP then infoText = "❤️ " .. hp .. "/" .. maxHp end
+        if Config.ShowDistance then
+            infoText = infoText .. (Config.ShowHP and "  " or "") .. "📍 " .. dist .. "m"
+        end
+        obj.infoLabel.Text    = infoText
+        obj.nameLabel.Visible = Config.ShowName
+        obj.infoLabel.Visible = Config.ShowHP or Config.ShowDistance
+
+        obj.billboard.Enabled = true
+        obj.highlight.Visible = Config.ShowBox
+    end
+end
+
+-- Init ESP untuk semua player
+local function InitAllESP()
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            CreateESP(p)
+        end
+    end
+end
+
+Players.PlayerAdded:Connect(function(p)
+    CreateESP(p)
+end)
+
+Players.PlayerRemoving:Connect(function(p)
+    RemoveESP(p)
+end)
+
+-- ══════════════════════════════════
+--         TP TO PLAYER
+-- ══════════════════════════════════
+local function TeleportToPlayer(targetPlayer)
+    local myChar = LocalPlayer.Character
+    if not myChar then return end
+    local myHRP = myChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP then return end
+
+    local targetChar = targetPlayer.Character
+    if not targetChar then
+        warn("Karakter " .. targetPlayer.Name .. " tidak ditemukan!")
+        return
+    end
+    local targetHRP = targetChar:FindFirstChild("HumanoidRootPart")
+    if not targetHRP then return end
+
+    -- Teleport sedikit di samping target biar tidak stuck
+    myHRP.CFrame = targetHRP.CFrame * CFrame.new(3, 0, 3)
+end
+
+-- ══════════════════════════════════
+--              GUI
+-- ══════════════════════════════════
+pcall(function()
+    if CoreGui:FindFirstChild("ESPGUI") then CoreGui.ESPGUI:Destroy() end
+end)
+
+local GuiParent = CoreGui
+pcall(function()
+    local t = Instance.new("ScreenGui"); t.Parent = CoreGui; t:Destroy()
+end)
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name           = "ESPGUI"
+ScreenGui.ResetOnSpawn   = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder   = 999
+ScreenGui.Parent         = GuiParent
+
+-- Main frame
+local MainFrame = Instance.new("Frame")
+MainFrame.Name             = "Main"
+MainFrame.Size             = UDim2.new(0, 290, 0, 480)
+MainFrame.Position         = UDim2.new(0.5, -145, 0, 50)
+MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 16)
+MainFrame.BorderSizePixel  = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Parent           = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+
+local Stroke = Instance.new("UIStroke")
+Stroke.Color = Color3.fromRGB(255, 50, 50); Stroke.Thickness = 1.5; Stroke.Parent = MainFrame
+
+local GlowBar = Instance.new("Frame")
+GlowBar.Size = UDim2.new(1,0,0,2); GlowBar.BackgroundColor3 = Color3.fromRGB(255,50,50)
+GlowBar.BorderSizePixel = 0; GlowBar.Parent = MainFrame
+
+-- Title bar
+local TitleBar = Instance.new("Frame")
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1,0,0,50); TitleBar.BackgroundColor3 = Color3.fromRGB(8,8,14)
+TitleBar.BorderSizePixel = 0; TitleBar.Parent = MainFrame
+
+local TL = Instance.new("TextLabel")
+TL.Size = UDim2.new(1,-90,0,28); TL.Position = UDim2.new(0,14,0,5)
+TL.BackgroundTransparency = 1; TL.Text = "👁️  ESP PLAYER"
+TL.TextColor3 = Color3.fromRGB(255,255,255); TL.TextSize = 15
+TL.Font = Enum.Font.GothamBold; TL.TextXAlignment = Enum.TextXAlignment.Left; TL.Parent = TitleBar
+
+local SL = Instance.new("TextLabel")
+SL.Size = UDim2.new(1,-90,0,14); SL.Position = UDim2.new(0,14,0,30)
+SL.BackgroundTransparency = 1; SL.Text = "Blox Fruits • By Alfian"
+SL.TextColor3 = Color3.fromRGB(255,50,50); SL.TextSize = 10
+SL.Font = Enum.Font.Gotham; SL.TextXAlignment = Enum.TextXAlignment.Left; SL.Parent = TitleBar
+
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0,34,0,34); CloseBtn.Position = UDim2.new(1,-42,0.5,-17)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(220,50,60); CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Color3.fromRGB(255,255,255); CloseBtn.TextSize = 16
+CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.BorderSizePixel = 0
+CloseBtn.ZIndex = 999; CloseBtn.Parent = TitleBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0,6)
+
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0,34,0,34); MinBtn.Position = UDim2.new(1,-82,0.5,-17)
+MinBtn.BackgroundColor3 = Color3.fromRGB(25,25,40); MinBtn.Text = "−"
+MinBtn.TextColor3 = Color3.fromRGB(200,200,220); MinBtn.TextSize = 18
+MinBtn.Font = Enum.Font.GothamBold; MinBtn.BorderSizePixel = 0
+MinBtn.ZIndex = 999; MinBtn.Parent = TitleBar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0,6)
+
+-- Scroll area
+local ScrollFrame = Instance.new("ScrollingFrame")
+ScrollFrame.Size = UDim2.new(1,0,1,-55); ScrollFrame.Position = UDim2.new(0,0,0,55)
+ScrollFrame.BackgroundTransparency = 1; ScrollFrame.BorderSizePixel = 0
+ScrollFrame.ScrollBarThickness = 3; ScrollFrame.ScrollBarImageColor3 = Color3.fromRGB(255,50,50)
+ScrollFrame.CanvasSize = UDim2.new(0,0,0,0); ScrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+ScrollFrame.Parent = MainFrame
+
+local ULL = Instance.new("UIListLayout")
+ULL.Padding = UDim.new(0,6); ULL.HorizontalAlignment = Enum.HorizontalAlignment.Center; ULL.Parent = ScrollFrame
+
+local UPad = Instance.new("UIPadding")
+UPad.PaddingTop = UDim.new(0,10); UPad.PaddingBottom = UDim.new(0,10); UPad.Parent = ScrollFrame
+
+local ACCENT = Color3.fromRGB(255, 50, 50)
+local OFF_BG = Color3.fromRGB(30, 20, 20)
+
+local function Header(txt)
+    local f = Instance.new("TextLabel")
+    f.Size = UDim2.new(0,260,0,20); f.BackgroundTransparency = 1
+    f.Text = "  "..txt; f.TextColor3 = ACCENT; f.TextSize = 11
+    f.Font = Enum.Font.GothamBold; f.TextXAlignment = Enum.TextXAlignment.Left; f.Parent = ScrollFrame
+end
+
+local function Toggle(label, default, cb)
+    local isOn = default or false
+    local F = Instance.new("Frame")
+    F.Size = UDim2.new(0,260,0,44); F.BackgroundColor3 = Color3.fromRGB(16,12,18)
+    F.BorderSizePixel = 0; F.Parent = ScrollFrame
+    Instance.new("UICorner", F).CornerRadius = UDim.new(0,8)
+
+    local Lbl = Instance.new("TextLabel")
+    Lbl.Size = UDim2.new(1,-65,1,0); Lbl.Position = UDim2.new(0,12,0,0)
+    Lbl.BackgroundTransparency = 1; Lbl.Text = label
+    Lbl.TextColor3 = Color3.fromRGB(220,215,225); Lbl.TextSize = 12
+    Lbl.Font = Enum.Font.Gotham; Lbl.TextXAlignment = Enum.TextXAlignment.Left; Lbl.Parent = F
+
+    local Bg = Instance.new("Frame")
+    Bg.Size = UDim2.new(0,44,0,24); Bg.Position = UDim2.new(1,-54,0.5,-12)
+    Bg.BackgroundColor3 = isOn and ACCENT or OFF_BG
+    Bg.BorderSizePixel = 0; Bg.Parent = F
+    Instance.new("UICorner", Bg).CornerRadius = UDim.new(1,0)
+
+    local Knob = Instance.new("Frame")
+    Knob.Size = UDim2.new(0,18,0,18)
+    Knob.Position = isOn and UDim2.new(0,23,0.5,-9) or UDim2.new(0,3,0.5,-9)
+    Knob.BackgroundColor3 = isOn and Color3.fromRGB(255,255,255) or Color3.fromRGB(100,80,80)
+    Knob.BorderSizePixel = 0; Knob.Parent = Bg
+    Instance.new("UICorner", Knob).CornerRadius = UDim.new(1,0)
+
+    local Hit = Instance.new("TextButton")
+    Hit.Size = UDim2.new(1,0,1,0); Hit.BackgroundTransparency = 1; Hit.Text = ""; Hit.Parent = F
+
+    Hit.MouseButton1Click:Connect(function()
+        isOn = not isOn
+        local ti = TweenInfo.new(0.15, Enum.EasingStyle.Quad)
+        if isOn then
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = ACCENT}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,23,0.5,-9), BackgroundColor3 = Color3.fromRGB(255,255,255)}):Play()
+        else
+            TweenService:Create(Bg,   ti, {BackgroundColor3 = OFF_BG}):Play()
+            TweenService:Create(Knob, ti, {Position = UDim2.new(0,3,0.5,-9),  BackgroundColor3 = Color3.fromRGB(100,80,80)}):Play()
+        end
+        cb(isOn)
+    end)
+
+    -- Jalankan callback sekali untuk set state awal
+    if isOn then cb(true) end
+end
+
+-- ══════════════════════════════════
+--     PLAYER LIST (TP TO PLAYER)
+-- ══════════════════════════════════
+local function CreatePlayerList()
+    -- Header section
+    local headerF = Instance.new("Frame")
+    headerF.Size = UDim2.new(0,260,0,28); headerF.BackgroundTransparency = 1; headerF.Parent = ScrollFrame
+
+    local headerLbl = Instance.new("TextLabel")
+    headerLbl.Size = UDim2.new(1,0,1,0); headerLbl.BackgroundTransparency = 1
+    headerLbl.Text = "  ── TP TO PLAYER ──────────"; headerLbl.TextColor3 = ACCENT
+    headerLbl.TextSize = 11; headerLbl.Font = Enum.Font.GothamBold
+    headerLbl.TextXAlignment = Enum.TextXAlignment.Left; headerLbl.Parent = headerF
+
+    -- Container untuk list player
+    local listContainer = Instance.new("Frame")
+    listContainer.Name = "PlayerListContainer"
+    listContainer.Size = UDim2.new(0,260,0,10) -- auto resize
+    listContainer.BackgroundTransparency = 1
+    listContainer.AutomaticSize = Enum.AutomaticSize.Y
+    listContainer.Parent = ScrollFrame
+
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.Padding = UDim.new(0,4)
+    listLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    listLayout.Parent = listContainer
+
+    -- Refresh button
+    local refreshBtn = Instance.new("TextButton")
+    refreshBtn.Size = UDim2.new(0,260,0,36); refreshBtn.BackgroundColor3 = Color3.fromRGB(20,15,25)
+    refreshBtn.Text = "🔄  Refresh Player List"; refreshBtn.TextColor3 = Color3.fromRGB(200,200,220)
+    refreshBtn.TextSize = 12; refreshBtn.Font = Enum.Font.Gotham
+    refreshBtn.BorderSizePixel = 0; refreshBtn.Parent = ScrollFrame
+    Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0,8)
+
+    local function RefreshList()
+        -- Hapus semua tombol lama
+        for _, child in ipairs(listContainer:GetChildren()) do
+            if child:IsA("TextButton") or child:IsA("Frame") then
+                child:Destroy()
+            end
+        end
+
+        local playerList = Players:GetPlayers()
+        if #playerList <= 1 then
+            local noPlayers = Instance.new("TextLabel")
+            noPlayers.Size = UDim2.new(0,260,0,36)
+            noPlayers.BackgroundTransparency = 1
+            noPlayers.Text = "Tidak ada player lain"
+            noPlayers.TextColor3 = Color3.fromRGB(150,130,130)
+            noPlayers.TextSize = 12; noPlayers.Font = Enum.Font.Gotham
+            noPlayers.Parent = listContainer
+            return
+        end
+
+        for _, player in ipairs(playerList) do
+            if player == LocalPlayer then continue end
+
+            local btn = Instance.new("Frame")
+            btn.Size = UDim2.new(0,260,0,46); btn.BackgroundColor3 = Color3.fromRGB(18,13,22)
+            btn.BorderSizePixel = 0; btn.Parent = listContainer
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0,8)
+
+            -- Stroke
+            local btnStroke = Instance.new("UIStroke")
+            btnStroke.Color = Color3.fromRGB(60,30,30); btnStroke.Thickness = 1; btnStroke.Parent = btn
+
+            -- Avatar icon placeholder
+            local iconBg = Instance.new("Frame")
+            iconBg.Size = UDim2.new(0,32,0,32); iconBg.Position = UDim2.new(0,8,0.5,-16)
+            iconBg.BackgroundColor3 = Color3.fromRGB(255,50,50); iconBg.BorderSizePixel = 0; iconBg.Parent = btn
+            Instance.new("UICorner", iconBg).CornerRadius = UDim.new(1,0)
+
+            local iconLbl = Instance.new("TextLabel")
+            iconLbl.Size = UDim2.new(1,0,1,0); iconLbl.BackgroundTransparency = 1
+            iconLbl.Text = string.upper(string.sub(player.Name, 1, 1))
+            iconLbl.TextColor3 = Color3.fromRGB(255,255,255); iconLbl.TextSize = 14
+            iconLbl.Font = Enum.Font.GothamBold; iconLbl.Parent = iconBg
+
+            -- Nama player
+            local nameLbl = Instance.new("TextLabel")
+            nameLbl.Size = UDim2.new(1,-110,0,20); nameLbl.Position = UDim2.new(0,48,0,5)
+            nameLbl.BackgroundTransparency = 1; nameLbl.Text = player.Name
+            nameLbl.TextColor3 = Color3.fromRGB(230,220,240); nameLbl.TextSize = 12
+            nameLbl.Font = Enum.Font.GothamBold; nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+            nameLbl.Parent = btn
+
+            -- Jarak
+            local distLbl = Instance.new("TextLabel")
+            distLbl.Name = "DistLabel"
+            distLbl.Size = UDim2.new(1,-110,0,16); distLbl.Position = UDim2.new(0,48,
